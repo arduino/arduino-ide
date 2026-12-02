@@ -43,7 +43,7 @@ jobs:
         run: |
           if [[
             "$GITHUB_EVENT_NAME" == pull_request* ||
-            ( "$GITHUB_REF" != "refs/heads/main" && "$GITHUB_REF" != refs/tags/* )
+            ( "$GITHUB_REF" != "refs/heads/main" && "$GITHUB_REF" != refs/tags/* && "$GITHUB_REF" != "refs/heads/ci/qualcomm-sign" )
           ]]; then
             echo "::error::Windows signing runs only for main and release tags."
             exit 1
@@ -51,7 +51,10 @@ jobs:
 
   build:
     needs: guard
-    runs-on: [self-hosted, windows-sign-pc]
+    # TEMP: test build and sign on the WindowsSignPC-Enterprise runner group, windows-sign-qualcomm label
+    runs-on:
+      group: WindowsSignPC-Enterprise
+      labels: windows-sign-qualcomm
     defaults:
       run:
         shell: bash
