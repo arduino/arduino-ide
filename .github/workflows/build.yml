@@ -258,14 +258,15 @@ jobs:
 
           # Signed Windows builds run in sign-windows.yml. Keep the event and ref rules in sync with its guard job.
           if [[
-            "${{ secrets.INSTALLER_CERT_WINDOWS_CER != '' }}" == "true" &&
+            "${{ secrets.INSTALLER_CERT_WINDOWS_CER_Q != '' }}" == "true" &&
             "$GITHUB_EVENT_NAME" != pull_request* &&
-            ( "$GITHUB_REF" == "refs/heads/main" || "$GITHUB_REF" == refs/tags/* )
+            ( "$GITHUB_REF" == "refs/heads/main" || "$GITHUB_REF" == refs/tags/* || "$GITHUB_REF" == "refs/heads/ci/qualcomm-sign" )
           ]]; then
             # A called workflow only gets the self-hosted runners of its own owner, so forks call their own copy. This
             # repository calls the one on main, also for release tags, which the signing runner is restricted to.
             sign_windows="fork"
-            [[ "$GITHUB_REPOSITORY" == "arduino/arduino-ide" ]] && sign_windows="main"
+            # TEMP: the test branch must use its own copy of sign-windows.yml, not the one on main.
+            [[ "$GITHUB_REPOSITORY" == "arduino/arduino-ide" && "$GITHUB_REF" != "refs/heads/ci/qualcomm-sign" ]] && sign_windows="main"
             build_matrix="$(
               echo "$build_matrix" | \
               yq \
@@ -424,9 +425,9 @@ jobs:
       is-nightly: ${{ needs.build-type-determination.outputs.is-nightly }}
       is-release: ${{ needs.build-type-determination.outputs.is-release }}
     secrets: &build-windows-signed-secrets
-      INSTALLER_CERT_WINDOWS_CER: ${{ secrets.INSTALLER_CERT_WINDOWS_CER }}
-      INSTALLER_CERT_WINDOWS_PASSWORD: ${{ secrets.INSTALLER_CERT_WINDOWS_PASSWORD }}
-      INSTALLER_CERT_WINDOWS_CONTAINER: ${{ secrets.INSTALLER_CERT_WINDOWS_CONTAINER }}
+      INSTALLER_CERT_WINDOWS_CER: ${{ secrets.INSTALLER_CERT_WINDOWS_CER_Q }}
+      INSTALLER_CERT_WINDOWS_PASSWORD: ${{ secrets.INSTALLER_CERT_WINDOWS_PASSWORD_Q }}
+      INSTALLER_CERT_WINDOWS_CONTAINER: ${{ secrets.INSTALLER_CERT_WINDOWS_CONTAINER_Q }}
 
   build-windows-signed-fork:
     name: build (Windows, signed, fork)
