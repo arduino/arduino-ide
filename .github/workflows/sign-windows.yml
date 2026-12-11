@@ -126,8 +126,6 @@ jobs:
         run: yarn --cwd electron-app package
 
       - name: Upload builds to job transfer artifact
-        # TEMP: no upload on the Qualcomm signing test branch.
-        if: github.ref != 'refs/heads/ci/qualcomm-sign'
         uses: actions/upload-artifact@v4
         with:
           name: ${{ env.JOB_TRANSFER_ARTIFACT }}
