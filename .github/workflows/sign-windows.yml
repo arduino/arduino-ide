@@ -47,11 +47,13 @@ jobs:
     steps:
       - name: Allow only main and release tags
         run: |
+          # TEMP: the ci/qualcomm-sign ref is allowed only to test the Qualcomm signing runner. Remove it, and the
+          # parenthetical in the error message, together with the matching exceptions in build.yml before merging.
           if [[
             "$GITHUB_EVENT_NAME" == pull_request* ||
             ( "$GITHUB_REF" != "refs/heads/main" && "$GITHUB_REF" != refs/tags/* && "$GITHUB_REF" != "refs/heads/ci/qualcomm-sign" )
           ]]; then
-            echo "::error::Windows signing runs only for main and release tags."
+            echo "::error::Windows signing runs only for main and release tags (and the temporary ci/qualcomm-sign test branch)."
             exit 1
           fi
 
