@@ -14,6 +14,10 @@ import {
 import { Installable } from '../../common/protocol/installable';
 import { ExecuteWithProgress } from '../../common/protocol/progressible';
 import { BoardsListWidgetFrontendContribution } from '../boards/boards-widget-frontend-contribution';
+import {
+  shouldCheckForBoardsUpdates,
+  shouldCheckForLibrariesUpdates,
+} from '../arduino-preferences';
 import { LibraryListWidgetFrontendContribution } from '../library/library-widget-frontend-contribution';
 import { WindowServiceExt } from '../theia/core/window-service-ext';
 import type { ListWidget } from '../widgets/component-list/list-widget';
@@ -73,8 +77,9 @@ export class CheckForUpdates extends Contribution {
   }
 
   override async onReady(): Promise<void> {
-    const checkForUpdates = this.preferences['arduino.checkForUpdates'];
-    if (checkForUpdates) {
+    const checkBoards = shouldCheckForBoardsUpdates(this.preferences);
+    const checkLibraries = shouldCheckForLibrariesUpdates(this.preferences);
+    if (checkBoards || checkLibraries) {
       this.windowService.isFirstWindow().then((firstWindow) => {
         if (firstWindow) {
           this.checkForUpdates();
@@ -84,9 +89,15 @@ export class CheckForUpdates extends Contribution {
   }
 
   private async checkForUpdates(silent = true) {
+    const checkBoards = shouldCheckForBoardsUpdates(this.preferences);
+    const checkLibraries = shouldCheckForLibrariesUpdates(this.preferences);
     const [boardsPackages, libraryPackages] = await Promise.all([
-      this.boardsService.search(Updatable),
-      this.libraryService.search(Updatable),
+      checkBoards
+        ? this.boardsService.search(Updatable)
+        : Promise.resolve([] as BoardsPackage[]),
+      checkLibraries
+        ? this.libraryService.search(Updatable)
+        : Promise.resolve([] as LibraryPackage[]),
     ]);
     this.promptUpdateBoards(boardsPackages);
     this.promptUpdateLibraries(libraryPackages);

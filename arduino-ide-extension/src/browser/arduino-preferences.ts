@@ -310,7 +310,34 @@ const properties: ArduinoPreferenceSchemaProperties = {
     type: 'boolean',
     description: nls.localize(
       'arduino/preferences/checkForUpdate',
-      "Receive notifications of available updates for the IDE, boards, and libraries. Requires an IDE restart after change. It's true by default."
+      "Master switch to receive notifications of available updates for the IDE, boards, and libraries. Set to false to disable all update checks. Requires an IDE restart after change. It's true by default."
+    ),
+    default: true,
+    scope: PreferenceScope.User,
+  },
+  'arduino.checkForUpdates.ide': {
+    type: 'boolean',
+    description: nls.localize(
+      'arduino/preferences/checkForUpdate.ide',
+      "Receive notifications of available updates for the Arduino IDE. Requires an IDE restart after change. It's true by default. Takes effect only when 'arduino.checkForUpdates' is true."
+    ),
+    default: true,
+    scope: PreferenceScope.User,
+  },
+  'arduino.checkForUpdates.boards': {
+    type: 'boolean',
+    description: nls.localize(
+      'arduino/preferences/checkForUpdate.boards',
+      "Receive notifications of available updates for installed boards platforms. Requires an IDE restart after change. It's true by default. Takes effect only when 'arduino.checkForUpdates' is true."
+    ),
+    default: true,
+    scope: PreferenceScope.User,
+  },
+  'arduino.checkForUpdates.libraries': {
+    type: 'boolean',
+    description: nls.localize(
+      'arduino/preferences/checkForUpdate.libraries',
+      "Receive notifications of available updates for installed libraries. Requires an IDE restart after change. It's true by default. Takes effect only when 'arduino.checkForUpdates' is true."
     ),
     default: true,
     scope: PreferenceScope.User,
@@ -369,7 +396,45 @@ export interface ArduinoConfiguration {
   'arduino.cli.daemon.debug': boolean;
   'arduino.sketch.inoBlueprint': string;
   'arduino.checkForUpdates': boolean;
+  'arduino.checkForUpdates.ide': boolean;
+  'arduino.checkForUpdates.boards': boolean;
+  'arduino.checkForUpdates.libraries': boolean;
   'arduino.monitor.dockPanel': MonitorWidgetDockPanel;
+}
+
+export type UpdateCheckPreferences = Pick<
+  ArduinoConfiguration,
+  | 'arduino.checkForUpdates'
+  | 'arduino.checkForUpdates.ide'
+  | 'arduino.checkForUpdates.boards'
+  | 'arduino.checkForUpdates.libraries'
+>;
+
+export function shouldCheckForIDEUpdates(
+  preferences: UpdateCheckPreferences
+): boolean {
+  return (
+    preferences['arduino.checkForUpdates'] &&
+    preferences['arduino.checkForUpdates.ide']
+  );
+}
+
+export function shouldCheckForBoardsUpdates(
+  preferences: UpdateCheckPreferences
+): boolean {
+  return (
+    preferences['arduino.checkForUpdates'] &&
+    preferences['arduino.checkForUpdates.boards']
+  );
+}
+
+export function shouldCheckForLibrariesUpdates(
+  preferences: UpdateCheckPreferences
+): boolean {
+  return (
+    preferences['arduino.checkForUpdates'] &&
+    preferences['arduino.checkForUpdates.libraries']
+  );
 }
 
 export const ArduinoPreferences = Symbol('ArduinoPreferences');

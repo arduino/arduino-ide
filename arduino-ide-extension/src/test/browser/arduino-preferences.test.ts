@@ -21,7 +21,11 @@ import {
   ArduinoConfiguration,
   ArduinoPreferences,
   bindArduinoPreferences,
+  shouldCheckForBoardsUpdates,
+  shouldCheckForIDEUpdates,
+  shouldCheckForLibrariesUpdates,
   UpdateChannel,
+  UpdateCheckPreferences,
 } from '../../browser/arduino-preferences';
 
 disableJSDOM();
@@ -35,6 +39,10 @@ const userScopedPreferences = [
   'arduino.cloud.sketchSyncEndpoint',
   'arduino.cloud.sharedSpaceID',
   'arduino.board.certificates',
+  'arduino.checkForUpdates',
+  'arduino.checkForUpdates.ide',
+  'arduino.checkForUpdates.boards',
+  'arduino.checkForUpdates.libraries',
 ];
 const userScopedPrefixes = ['arduino.auth.'];
 
@@ -53,6 +61,71 @@ describe('arduino-preferences', () => {
       expect(properties[name].scope).to.be.equal(PreferenceScope.User);
     })
   );
+
+  describe('update check helpers', () => {
+    const defaults: UpdateCheckPreferences = {
+      'arduino.checkForUpdates': true,
+      'arduino.checkForUpdates.ide': true,
+      'arduino.checkForUpdates.boards': true,
+      'arduino.checkForUpdates.libraries': true,
+    };
+    const cases: [
+      string,
+      Partial<UpdateCheckPreferences>,
+      boolean,
+      boolean,
+      boolean
+    ][] = [
+      ['all enabled', {}, true, true, true],
+      [
+        'master switch disabled',
+        { 'arduino.checkForUpdates': false },
+        false,
+        false,
+        false,
+      ],
+      [
+        'IDE check disabled',
+        { 'arduino.checkForUpdates.ide': false },
+        false,
+        true,
+        true,
+      ],
+      [
+        'boards check disabled',
+        { 'arduino.checkForUpdates.boards': false },
+        true,
+        false,
+        true,
+      ],
+      [
+        'libraries check disabled',
+        { 'arduino.checkForUpdates.libraries': false },
+        true,
+        true,
+        false,
+      ],
+      [
+        'all checks disabled individually',
+        {
+          'arduino.checkForUpdates.ide': false,
+          'arduino.checkForUpdates.boards': false,
+          'arduino.checkForUpdates.libraries': false,
+        },
+        false,
+        false,
+        false,
+      ],
+    ];
+    cases.forEach(([name, overrides, ide, boards, libraries]) => {
+      it(`should resolve ${name}`, () => {
+        const preferences = { ...defaults, ...overrides };
+        expect(shouldCheckForIDEUpdates(preferences)).to.equal(ide);
+        expect(shouldCheckForBoardsUpdates(preferences)).to.equal(boards);
+        expect(shouldCheckForLibrariesUpdates(preferences)).to.equal(libraries);
+      });
+    });
+  });
 
   describe('resolution', () => {
     let disableJSDOMAfter: () => void;
