@@ -1,10 +1,19 @@
 import type { Mutable } from '@theia/core/lib/common/types';
 import { FileUri } from '@theia/core/lib/common/file-uri';
 import stableJsonStringify from 'fast-json-stable-stringify';
+import { expect } from 'chai';
 import assert from 'node:assert/strict';
 import { basename, join } from 'node:path';
-import { SketchContainer, SketchRef } from '../../common/protocol';
-import { discoverSketches } from '../../node/sketches-service-impl';
+import {
+  SketchContainer,
+  SketchRef,
+  SketchesError,
+} from '../../common/protocol';
+import {
+  discoverSketches,
+  toSaveSketchPermissionError,
+} from '../../node/sketches-service-impl';
+import { ErrnoException } from '../../node/utils/errors';
 
 const testSketchbook = join(
   __dirname,
@@ -58,6 +67,72 @@ describe('discover-sketches', () => {
       SketchContainer.create('empty')
     );
     containersDeepEquals(actual, SketchContainer.create('empty'));
+  });
+});
+
+describe('toSaveSketchPermissionError', () => {
+  const destinationUri = 'file:///home/user/Arduino/my_sketch';
+  const createErrnoError = (code: string, message: string): Error =>
+    Object.assign(new Error(message), { code, errno: -13 });
+
+  it('should map EACCES errors to a permission denied sketch error', () => {
+    const err = createErrnoError(
+      'EACCES',
+      "EACCES: permission denied, mkdir '/home/user/Arduino/my_sketch'"
+    );
+    expect(ErrnoException.isEACCES(err)).to.be.true;
+    expect(ErrnoException.isPermissionDenied(err)).to.be.true;
+
+    const actual = toSaveSketchPermissionError(err, destinationUri);
+    expect(actual).to.not.be.undefined;
+    expect(SketchesError.PermissionDenied.is(actual)).to.be.true;
+    if (SketchesError.PermissionDenied.is(actual)) {
+      expect(actual.data).to.deep.equal({ destinationUri });
+      expect(actual.message).to.contain('Controlled Folder Access');
+      expect(actual.message).to.contain('my_sketch');
+    }
+  });
+
+  it('should map EPERM errors to a permission denied sketch error', () => {
+    const err = createErrnoError(
+      'EPERM',
+      "EPERM: operation not permitted, copyfile '/tmp/sketch.ino'"
+    );
+    expect(ErrnoException.isEPERM(err)).to.be.true;
+    expect(ErrnoException.isPermissionDenied(err)).to.be.true;
+
+    const actual = toSaveSketchPermissionError(err, destinationUri);
+    expect(SketchesError.PermissionDenied.is(actual)).to.be.true;
+  });
+
+  it('should detect wrapped permission errors and permission-denied messages', () => {
+    const wrapped = Object.assign(new Error('Failed to copy sketch'), {
+      cause: createErrnoError('EACCES', 'EACCES: permission denied'),
+    });
+    expect(
+      SketchesError.PermissionDenied.is(
+        toSaveSketchPermissionError(wrapped, destinationUri)
+      )
+    ).to.be.true;
+
+    const notFoundWithPermissionMessage = SketchesError.NotFound(
+      "Can't open sketch: open /home/user/Arduino/my_sketch/my_sketch.ino: Access is denied.",
+      destinationUri
+    );
+    expect(
+      SketchesError.PermissionDenied.is(
+        toSaveSketchPermissionError(
+          notFoundWithPermissionMessage,
+          destinationUri
+        )
+      )
+    ).to.be.true;
+  });
+
+  it('should leave unrelated errors untouched', () => {
+    const err = new Error('Something else went wrong');
+    expect(ErrnoException.isPermissionDenied(err)).to.be.false;
+    expect(toSaveSketchPermissionError(err, destinationUri)).to.be.undefined;
   });
 });
 

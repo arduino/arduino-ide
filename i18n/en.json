@@ -468,6 +468,7 @@
       "openRecent": "Open Recent",
       "openSketchInNewWindow": "Open Sketch in New Window",
       "reservedFilename": "'{0}' is a reserved filename.",
+      "saveAsPermissionDenied": "Permission denied while saving the sketch to '{0}'. If you are using Windows, Windows Controlled Folder Access may be blocking access to this folder. Check Windows Security → Virus & threat protection → Ransomware protection, or choose a different folder.",
       "saveFolderAs": "Save sketch folder as...",
       "saveSketch": "Save your sketch to open it again later.",
       "saveSketchAs": "Save sketch folder as...",

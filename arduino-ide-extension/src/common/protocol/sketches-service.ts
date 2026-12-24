@@ -10,6 +10,7 @@ export namespace SketchesError {
     InvalidName: 5002,
     InvalidFolderName: 5003,
     SketchAlreadyContainsThisFile: 5004,
+    PermissionDenied: 5005,
   };
   export const NotFound = ApplicationError.declare(
     Codes.NotFound,
@@ -50,6 +51,15 @@ export namespace SketchesError {
       return {
         message,
         data: { sourceSketchName, targetSketchName, existingSketchFilename },
+      };
+    }
+  );
+  export const PermissionDenied = ApplicationError.declare(
+    Codes.PermissionDenied,
+    (message: string, destinationUri: string) => {
+      return {
+        message,
+        data: { destinationUri },
       };
     }
   );
