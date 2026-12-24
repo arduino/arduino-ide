@@ -624,6 +624,12 @@ export class SketchesServiceImpl
       await fs.cp(temp, destination, { recursive: true, force: true });
       const copiedSketch = await this.doLoadSketch(destinationUri, false);
       return copiedSketch;
+    } catch (err) {
+      const permissionError = toSaveSketchPermissionError(err, destinationUri);
+      if (permissionError) {
+        throw permissionError;
+      }
+      throw err;
     } finally {
       // remove temp
       fs.rm(tempRoot, { recursive: true, force: true, maxRetries: 5 }); // no await
@@ -743,6 +749,63 @@ interface SketchWithDetails extends Sketch {
 
 function isNotFoundError(err: unknown): err is ServiceError {
   return ServiceError.is(err) && err.code === 5; // `NOT_FOUND` https://grpc.github.io/grpc/core/md_doc_statuscodes.html
+}
+
+const permissionDeniedMessagePattern =
+  /permission denied|access is denied|access denied|operation not permitted|EACCES|EPERM/i;
+
+/**
+ * Converts file system or CLI permission errors into a user-facing sketch save error.
+ * Returns `undefined` if the error is not permission-related.
+ *
+ * See https://github.com/arduino/arduino-ide/issues/2880.
+ */
+export function toSaveSketchPermissionError(
+  err: unknown,
+  destinationUri: string
+): Error | undefined {
+  if (err instanceof Error && SketchesError.PermissionDenied.is(err)) {
+    return err;
+  }
+  if (!isPermissionDeniedError(err)) {
+    return undefined;
+  }
+  const destination = FileUri.fsPath(destinationUri);
+  return SketchesError.PermissionDenied(
+    nls.localize(
+      'arduino/sketch/saveAsPermissionDenied',
+      "Permission denied while saving the sketch to '{0}'. If you are using Windows, Windows Controlled Folder Access may be blocking access to this folder. Check Windows Security → Virus & threat protection → Ransomware protection, or choose a different folder.",
+      destination
+    ),
+    destinationUri
+  );
+}
+
+function isPermissionDeniedError(err: unknown): boolean {
+  if (ErrnoException.isPermissionDenied(err)) {
+    return true;
+  }
+  if (ServiceError.is(err) && err.code === 7) {
+    // `PERMISSION_DENIED` https://grpc.github.io/grpc/core/md_doc_statuscodes.html
+    return true;
+  }
+  if (err instanceof Error) {
+    if (permissionDeniedMessagePattern.test(err.message)) {
+      return true;
+    }
+    const code = (err as Error & { code?: unknown }).code;
+    if (
+      typeof code === 'string' &&
+      (code === 'EACCES' || code === 'EPERM' || code === 'PERMISSION_DENIED')
+    ) {
+      return true;
+    }
+    const cause = (err as Error & { cause?: unknown }).cause;
+    if (cause && cause !== err && isPermissionDeniedError(cause)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /**

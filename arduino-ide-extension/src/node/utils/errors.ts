@@ -33,6 +33,24 @@ export namespace ErrnoException {
   }
 
   /**
+   * _(Operation not permitted):_ An attempt was made to perform an operation that is not permitted by the operating system, commonly due to file access permissions or security software.
+   */
+  export function isEPERM(
+    arg: unknown
+  ): arg is ErrnoException & { code: 'EPERM' } {
+    return is(arg) && arg.code === 'EPERM';
+  }
+
+  /**
+   * Returns `true` if the error indicates missing file access permissions.
+   */
+  export function isPermissionDenied(
+    arg: unknown
+  ): arg is ErrnoException & { code: 'EACCES' | 'EPERM' } {
+    return isEACCES(arg) || isEPERM(arg);
+  }
+
+  /**
    * _(Not a directory):_ A component of the given pathname existed, but was not a directory as expected. Commonly raised by `fs.readdir`.
    */
   export function isENOTDIR(
