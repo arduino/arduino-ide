@@ -1,3 +1,4 @@
+import URI from '@theia/core/lib/common/uri';
 import { expect } from 'chai';
 import { Sketch } from '../../common/protocol';
 
@@ -154,6 +155,44 @@ describe('sketch', () => {
         Sketch.toValidSketchFolderName(input, epoch)
       )
     );
+  });
+
+  describe('isValidatableSketchFileUri', () => {
+    const sketch: Sketch = {
+      name: 'demo',
+      uri: 'file:///home/user/Arduino/demo',
+      mainFileUri: 'file:///home/user/Arduino/demo/demo.ino',
+      otherSketchFileUris: [],
+      additionalFileUris: [],
+      rootFolderFileUris: [],
+    };
+
+    (
+      [
+        ['file:///home/user/Arduino/demo/demo.ino', true],
+        ['file:///home/user/Arduino/demo/helper.cpp', true],
+        ['file:///home/user/Arduino/demo/src/helper.cpp', true],
+        ['file:///home/user/Arduino/demo/src/nested/helper.h', true],
+        [
+          'file:///home/user/Arduino/demo/.pio/libdeps/env/TinyGPSPlus/src/TinyGPS++.cpp',
+          false,
+        ],
+        ['file:///home/user/Arduino/demo/src/.hidden/helper.cpp', false],
+        ['file:///home/user/Arduino/demo/extra/helper.cpp', false],
+        ['file:///home/user/Arduino/demo/extra/src/helper.cpp', false],
+        ['file:///home/user/Arduino/demo', false],
+        ['file:///home/user/Arduino/other/helper.cpp', false],
+      ] as [string, boolean][]
+    ).forEach(([uri, expected]) => {
+      it(`should ${expected ? '' : 'not '}validate '${uri}'`, () => {
+        expect(Sketch.isValidatableSketchFileUri(sketch, uri)).to.equal(
+          expected
+        );
+        expect(
+          Sketch.isValidatableSketchFileUri(sketch, new URI(uri))
+        ).to.equal(expected);
+      });
+    });
   });
 
   describe('toValidCloudSketchFolderName', () => {

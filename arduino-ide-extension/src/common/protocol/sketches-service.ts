@@ -363,6 +363,35 @@ export namespace Sketch {
     const { mainFileUri, otherSketchFileUris, additionalFileUris } = sketch;
     return [mainFileUri, ...otherSketchFileUris, ...additionalFileUris];
   }
+  /**
+   * Returns `true` if `uri` is a file in the sketch root folder or inside the sketch `src` folder,
+   * and none of its parent folders starts with a dot.
+   *
+   * The CLI recursively collects supported files even from hidden folders (such as `.pio`),
+   * but files outside the sketch root and `src` folders or in hidden folders are not part
+   * of the sketch and must not be validated as sketch files.
+   * See https://github.com/arduino/arduino-ide/issues/2984.
+   */
+  export function isValidatableSketchFileUri(
+    sketch: Sketch,
+    uri: string | URI
+  ): boolean {
+    const sketchUri = new URI(sketch.uri);
+    const candidateUri = typeof uri === 'string' ? new URI(uri) : uri;
+    const relativePath = sketchUri.relative(candidateUri);
+    if (!relativePath) {
+      return false;
+    }
+    const segments = relativePath.toString().split(/[\\/]/).filter(Boolean);
+    if (!segments.length) {
+      return false;
+    }
+    const folderSegments = segments.slice(0, -1);
+    if (folderSegments.some((segment) => segment.startsWith('.'))) {
+      return false;
+    }
+    return folderSegments.length === 0 || folderSegments[0] === 'src';
+  }
   const primitiveProps: Array<keyof Sketch> = ['name', 'uri', 'mainFileUri'];
   const arrayProps: Array<keyof Sketch> = [
     'additionalFileUris',
