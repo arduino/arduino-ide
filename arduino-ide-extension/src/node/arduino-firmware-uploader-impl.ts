@@ -18,6 +18,9 @@ export class ArduinoFirmwareUploaderImpl implements ArduinoFirmwareUploader {
   @inject(MonitorManager)
   private readonly monitorManager: MonitorManager;
 
+  private readonly pendingLists = new Map<string, Promise<FirmwareInfo[]>>();
+  private listQueue: Promise<void> = Promise.resolve();
+
   async uploadCertificates(params: UploadCertificateParams): Promise<string> {
     const { fqbn, address, urls } = params;
     return await this.runCommand([
@@ -31,7 +34,33 @@ export class ArduinoFirmwareUploaderImpl implements ArduinoFirmwareUploader {
     ]);
   }
 
-  async list(fqbn?: string): Promise<FirmwareInfo[]> {
+  list(fqbn?: string): Promise<FirmwareInfo[]> {
+    const key = fqbn || '';
+    const pending = this.pendingLists.get(key);
+    if (pending) {
+      return pending;
+    }
+    const request = this.listQueue.then(() =>
+      this.runListCommand(fqbn).then(
+        (firmwares) => {
+          this.pendingLists.delete(key);
+          return firmwares;
+        },
+        (error) => {
+          this.pendingLists.delete(key);
+          throw error;
+        }
+      )
+    );
+    this.listQueue = request.then(
+      () => undefined,
+      () => undefined
+    );
+    this.pendingLists.set(key, request);
+    return request;
+  }
+
+  private async runListCommand(fqbn?: string): Promise<FirmwareInfo[]> {
     const fqbnFlag = fqbn ? ['--fqbn', fqbn] : [];
     const firmwares: FirmwareInfo[] =
       JSON.parse(
@@ -84,7 +113,7 @@ export class ArduinoFirmwareUploaderImpl implements ArduinoFirmwareUploader {
     this.logger.error(error);
   }
 
-  private async runCommand(args: string[]): Promise<string> {
+  protected async runCommand(args: string[]): Promise<string> {
     return await spawnCommand(
       arduinoFirmwareUploaderPath,
       args,
