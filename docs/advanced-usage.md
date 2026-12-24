@@ -13,6 +13,16 @@ These advanced settings can be accessed by the following procedure:
 
 This will open a "**Preferences**" view in the IDE. Once you are finished adjusting settings, it can be closed by clicking the **X** icon on the "**Preferences**" tab.
 
+### Update check settings
+
+The `arduino.checkForUpdates` setting is the master switch for update notifications. It can be combined with the following settings to control which update checks are enabled:
+
+- `arduino.checkForUpdates.ide`: Arduino IDE application updates.
+- `arduino.checkForUpdates.boards`: Installed boards platforms updates.
+- `arduino.checkForUpdates.libraries`: Installed libraries updates.
+
+All four settings are user-scoped and default to `true`. Changing them requires restarting Arduino IDE.
+
 ## 3rd party themes
 
 Arduino IDE is built on the [**Eclipse Theia** IDE framework](https://theia-ide.org/), which allows it to use [**VS Code**](https://code.visualstudio.com/) themes.

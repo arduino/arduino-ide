@@ -2,6 +2,10 @@ import { LocalStorageService } from '@theia/core/lib/browser/storage-service';
 import { nls } from '@theia/core/lib/common/nls';
 import { inject, injectable } from '@theia/core/shared/inversify';
 import { CoreService, IndexType } from '../../common/protocol';
+import {
+  shouldCheckForBoardsUpdates,
+  shouldCheckForLibrariesUpdates,
+} from '../arduino-preferences';
 import { NotificationCenter } from '../notification-center';
 import { WindowServiceExt } from '../theia/core/window-service-ext';
 import { Command, CommandRegistry, Contribution } from './contribution';
@@ -45,10 +49,16 @@ export class UpdateIndexes extends Contribution {
   }
 
   private async checkForUpdates(): Promise<void> {
-    const checkForUpdates = this.preferences['arduino.checkForUpdates'];
-    if (!checkForUpdates) {
+    const enabledTypes: IndexType[] = [];
+    if (shouldCheckForBoardsUpdates(this.preferences)) {
+      enabledTypes.push('platform');
+    }
+    if (shouldCheckForLibrariesUpdates(this.preferences)) {
+      enabledTypes.push('library');
+    }
+    if (!enabledTypes.length) {
       console.debug(
-        '[update-indexes]: `arduino.checkForUpdates` is `false`. Skipping updating the indexes.'
+        '[update-indexes]: Board and library update checks are disabled. Skipping updating the indexes.'
       );
       return;
     }
@@ -58,7 +68,7 @@ export class UpdateIndexes extends Contribution {
       if (summary.message) {
         this.messageService.error(summary.message);
       }
-      const typesToCheck = IndexType.All.filter((type) => !(type in summary));
+      const typesToCheck = enabledTypes.filter((type) => !(type in summary));
       if (Object.keys(summary).length) {
         console.debug(
           `[update-indexes]: Detected an index update summary before the core gRPC client initialization. Updating local storage with ${JSON.stringify(
@@ -67,7 +77,9 @@ export class UpdateIndexes extends Contribution {
         );
       } else {
         console.debug(
-          '[update-indexes]: No index update summary was available before the core gRPC client initialization. Checking the status of the all the index types.'
+          `[update-indexes]: No index update summary was available before the core gRPC client initialization. Checking the status of the following index types: ${JSON.stringify(
+            enabledTypes
+          )}.`
         );
       }
       await Promise.allSettled([

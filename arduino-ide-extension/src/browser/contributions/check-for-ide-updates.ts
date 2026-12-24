@@ -10,6 +10,7 @@ import { IDEUpdaterDialog } from '../dialogs/ide-updater/ide-updater-dialog';
 import { Contribution } from './contribution';
 import { AppService } from '../app-service';
 import { SemVer } from 'semver';
+import { shouldCheckForIDEUpdates } from '../arduino-preferences';
 
 @injectable()
 export class CheckForIDEUpdates extends Contribution {
@@ -44,7 +45,7 @@ export class CheckForIDEUpdates extends Contribution {
     this.updater
       .init(this.preferences.get('arduino.ide.updateChannel'))
       .then(() => {
-        if (!this.preferences['arduino.checkForUpdates']) {
+        if (!shouldCheckForIDEUpdates(this.preferences)) {
           return;
         }
         return this.updater.checkForUpdates(true);
