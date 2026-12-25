@@ -48,6 +48,7 @@ export class ValidateSketch extends CloudSketchContribution {
       .filter((uri) => uri !== sketch.mainFileUri)
       .map((uri) => new URI(uri))
       .filter((uri) => Sketch.Extensions.CODE_FILES.includes(uri.path.ext))
+      .filter((uri) => Sketch.isValidatableSketchFileUri(sketch, uri))
       .map((uri) => ({
         uri,
         error: this.doValidate(sketch, dataDirUri, uri.path.name),
