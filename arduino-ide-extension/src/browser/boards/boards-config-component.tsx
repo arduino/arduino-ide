@@ -44,6 +44,8 @@ namespace BoardsConfigComponent {
   export interface State {
     searchResults: Array<BoardWithPackage>;
     showAllPorts: boolean;
+    focusedBoard?: string;
+    focusedPort?: string;
     query: string;
   }
 }
@@ -52,6 +54,8 @@ class Item<T> extends React.Component<{
   item: T;
   label: string;
   selected: boolean;
+  tabIndex: number;
+  onFocus: () => void;
   onClick: (item: T) => void;
   missing?: boolean;
   details?: string;
@@ -72,6 +76,11 @@ class Item<T> extends React.Component<{
     }
     return (
       <div
+        role="option"
+        aria-selected={selected}
+        tabIndex={this.props.tabIndex}
+        onFocus={this.props.onFocus}
+        onKeyDown={this.onKeyDown}
         onClick={this.onClick}
         className={classNames.join(' ')}
         title={title}
@@ -88,6 +97,36 @@ class Item<T> extends React.Component<{
       </div>
     );
   }
+
+  private readonly onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    const row = event.currentTarget;
+    let target: Element | null | undefined;
+    switch (event.key) {
+      case 'ArrowUp':
+        target = row.previousElementSibling;
+        break;
+      case 'ArrowDown':
+        target = row.nextElementSibling;
+        break;
+      case 'Home':
+        target = row.parentElement?.firstElementChild;
+        break;
+      case 'End':
+        target = row.parentElement?.lastElementChild;
+        break;
+      case 'Enter':
+      case ' ':
+        this.onClick();
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    if (target instanceof HTMLElement) {
+      target.focus();
+    }
+  };
 
   private readonly onClick = () => {
     this.props.onClick(this.props.item);
@@ -251,9 +290,17 @@ export class BoardsConfigComponent extends React.Component<
       return label;
     };
 
-    const boardsList = Array.from(distinctBoards.values()).map((board) => (
+    const boards = Array.from(distinctBoards.values());
+    const { focusedBoard } = this.state;
+    const tabStop =
+      (focusedBoard && distinctBoards.get(focusedBoard)) ||
+      boards.find((board) => board.selected) ||
+      boards[0];
+    const boardsList = boards.map((board) => (
       <Item<Board.Detailed>
         key={toKey(board)}
+        tabIndex={board === tabStop ? 0 : -1}
+        onFocus={() => this.setState({ focusedBoard: toKey(board) })}
         item={board}
         label={board.name}
         details={board.details}
@@ -281,7 +328,13 @@ export class BoardsConfigComponent extends React.Component<
           <i className="fa fa-search"></i>
         </div>
         {boardsList.length > 0 ? (
-          <div className="boards list">{boardsList}</div>
+          <div
+            className="boards list"
+            role="listbox"
+            aria-label={nls.localize('arduino/board/boards', 'boards')}
+          >
+            {boardsList}
+          </div>
         ) : (
           <div className="no-result">
             {nls.localize(
@@ -302,15 +355,28 @@ export class BoardsConfigComponent extends React.Component<
       this.props.boardsConfig.selectedPort,
       detectedPorts
     );
+    const focusedIndex = detectedPorts.findIndex(
+      ({ port }) => Port.keyOf(port) === this.state.focusedPort
+    );
+    const tabIndex =
+      focusedIndex >= 0 ? focusedIndex : Math.max(0, matchingIndex);
     return !detectedPorts.length ? (
       <div className="no-result">
         {nls.localize('arduino/board/noPortsDiscovered', 'No ports discovered')}
       </div>
     ) : (
-      <div className="ports list">
+      <div
+        className="ports list"
+        role="listbox"
+        aria-label={nls.localize('arduino/board/ports', 'ports')}
+      >
         {detectedPorts.map((detectedPort, index) => (
           <Item<Port>
             key={`${Port.keyOf(detectedPort.port)}`}
+            tabIndex={index === tabIndex ? 0 : -1}
+            onFocus={() =>
+              this.setState({ focusedPort: Port.keyOf(detectedPort.port) })
+            }
             item={detectedPort.port}
             label={Port.toString(detectedPort.port)}
             selected={index === matchingIndex}

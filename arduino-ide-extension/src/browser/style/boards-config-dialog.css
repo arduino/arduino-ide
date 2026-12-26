@@ -129,6 +129,11 @@ div#select-board-dialog .selectBoardContainer .list .item.selected i {
     opacity: var(--theia-mod-disabled-opacity);
 }
 
+#select-board-dialog .selectBoardContainer .list .item:focus-visible {
+    outline: 2px solid var(--theia-focusBorder);
+    outline-offset: -2px;
+}
+
 #select-board-dialog .selectBoardContainer .list .item:hover {
     background: var(--theia-secondaryButton-hoverBackground);
 }
