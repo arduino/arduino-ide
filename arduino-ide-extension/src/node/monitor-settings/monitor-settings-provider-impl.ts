@@ -30,9 +30,10 @@ export class MonitorSettingsProviderImpl implements MonitorSettingsProvider {
   // deferred used to guarantee file operations are performed after the service is initialized
   protected ready = new Deferred<void>();
 
-  // this contains actual values coming from the stored file and edited by the user
-  // this is a map with MonitorId as key and PluggableMonitorSetting as value
-  private monitorSettings: Record<string, PluggableMonitorSettings>;
+  // The running monitor needs all settings, but only the baud rate is user-selectable.
+  private readonly currentSettings: Record<string, PluggableMonitorSettings> =
+    {};
+  private savedSettings: Record<string, PluggableMonitorSettings>;
 
   // this is the path to the pluggable monitor settings file, set during init
   private pluggableMonitorSettingsPath: string;
@@ -63,12 +64,13 @@ export class MonitorSettingsProviderImpl implements MonitorSettingsProvider {
     await this.ready.promise;
 
     const { matchingSettings } = this.longestPrefixMatch(monitorId);
+    const { baudrate } = matchingSettings;
 
-    this.monitorSettings[monitorId] = this.reconcileSettings(
-      matchingSettings,
+    this.currentSettings[monitorId] = this.reconcileSettings(
+      baudrate ? { baudrate } : {},
       defaultSettings
     );
-    return this.monitorSettings[monitorId];
+    return this.currentSettings[monitorId];
   }
 
   async setSettings(
@@ -80,9 +82,11 @@ export class MonitorSettingsProviderImpl implements MonitorSettingsProvider {
 
     const newSettings = this.reconcileSettings(
       settings,
-      this.monitorSettings[monitorId] || {}
+      this.currentSettings[monitorId] || {}
     );
-    this.monitorSettings[monitorId] = newSettings;
+    this.currentSettings[monitorId] = newSettings;
+    const { baudrate } = newSettings;
+    this.savedSettings[monitorId] = baudrate ? { baudrate } : {};
 
     await this.writeSettingsToFS();
     return newSettings;
@@ -92,7 +96,13 @@ export class MonitorSettingsProviderImpl implements MonitorSettingsProvider {
     newSettings: PluggableMonitorSettings,
     defaultSettings: PluggableMonitorSettings
   ): PluggableMonitorSettings {
-    return reconcileSettings(newSettings, defaultSettings);
+    // MonitorService compares settings by index, but the CLI can return them in any order.
+    const settings = reconcileSettings(newSettings, defaultSettings);
+    const ordered: PluggableMonitorSettings = {};
+    for (const id of Object.keys(settings).sort()) {
+      ordered[id] = settings[id];
+    }
+    return ordered;
   }
 
   private async readSettingsFromFS(): Promise<void> {
@@ -105,23 +115,23 @@ export class MonitorSettingsProviderImpl implements MonitorSettingsProvider {
     );
 
     if (!rawJson) {
-      this.monitorSettings = {};
+      this.savedSettings = {};
     }
 
     try {
-      this.monitorSettings = JSON.parse(rawJson);
+      this.savedSettings = JSON.parse(rawJson);
     } catch (error) {
       this.logger.error(
         'Could not parse the pluggable monitor settings file. Using empty file.'
       );
-      this.monitorSettings = {};
+      this.savedSettings = {};
     }
   }
 
   private async writeSettingsToFS(): Promise<void> {
     await promisify(fs.writeFile)(
       this.pluggableMonitorSettingsPath,
-      JSON.stringify(this.monitorSettings)
+      JSON.stringify(this.savedSettings)
     );
   }
 
@@ -129,6 +139,6 @@ export class MonitorSettingsProviderImpl implements MonitorSettingsProvider {
     matchingPrefix: string;
     matchingSettings: PluggableMonitorSettings;
   } {
-    return longestPrefixMatch(id, this.monitorSettings);
+    return longestPrefixMatch(id, this.savedSettings);
   }
 }
