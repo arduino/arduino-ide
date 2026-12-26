@@ -1,6 +1,13 @@
 import { join } from 'node:path';
 import { inject, injectable, named } from '@theia/core/shared/inversify';
 import { spawn, ChildProcess } from 'node:child_process';
+import {
+  CancellationToken,
+  CancellationTokenSource,
+  cancelled,
+  checkCancelled,
+  isCancelled,
+} from '@theia/core/lib/common/cancellation';
 import { FileUri } from '@theia/core/lib/common/file-uri';
 import { ILogger } from '@theia/core/lib/common/logger';
 import { Deferred, retry } from '@theia/core/lib/common/promise-util';
@@ -42,13 +49,19 @@ export class ArduinoDaemonImpl
   private readonly onDaemonStartedEmitter = new Emitter<number>();
   private readonly onDaemonStoppedEmitter = new Emitter<void>();
 
+  protected readonly startupTimeoutMs = 30_000;
+
   private _running = false;
   private _port = new Deferred<number>();
 
   // Backend application lifecycle.
 
   onStart(): void {
-    this.start(); // no await
+    this.start().catch((err) => {
+      if (!isCancelled(err)) {
+        this.onError(err);
+      }
+    });
   }
 
   // Daemon API
@@ -65,36 +78,40 @@ export class ArduinoDaemonImpl
   }
 
   async start(): Promise<number> {
-    try {
-      this.toDispose.dispose(); // This will `kill` the previously started daemon process, if any.
-      const cliPath = this.getExecPath();
-      this.onData(`Starting daemon from ${cliPath}...`);
-      const { daemon, port } = await this.spawnDaemonProcess();
-      this.toDispose.pushAll([
-        Disposable.create(() => {
-          if (daemon.pid) {
-            this.processUtils.terminateProcessTree(daemon.pid);
-            this.fireDaemonStopped();
-          } else {
-            throw new Error(
-              'The CLI Daemon process does not have a PID. IDE2 could not stop the CLI daemon.'
-            );
-          }
-        }),
-      ]);
-      this.fireDaemonStarted(port);
-      this.onData('Daemon is running.');
-      return port;
-    } catch (err) {
-      return retry(
-        () => {
-          this.onError(err);
-          return this.start();
-        },
-        1_000,
-        5
-      );
+    this.toDispose.dispose(); // This will `kill` the previously started daemon process, if any.
+    const cliPath = this.getExecPath();
+    this.onData(`Starting daemon from ${cliPath}...`);
+    const startup = new CancellationTokenSource();
+    this.toDispose.push(startup);
+    const { token } = startup;
+    const result = await retry(
+      async () =>
+        token.isCancellationRequested
+          ? undefined
+          : this.spawnDaemonProcess(token),
+      1_000,
+      5
+    );
+    if (!result || token.isCancellationRequested) {
+      result?.daemon.kill();
+      throw cancelled();
     }
+    const { daemon, port } = result;
+    this.toDispose.pushAll([
+      Disposable.create(() => {
+        if (daemon.pid) {
+          this.processUtils.terminateProcessTree(daemon.pid);
+          this.fireDaemonStopped();
+        } else {
+          throw new Error(
+            'The CLI Daemon process does not have a PID. IDE2 could not stop the CLI daemon.'
+          );
+        }
+      }),
+    ]);
+    this.fireDaemonStarted(port);
+    this.onData('Daemon is running.');
+    return port;
   }
 
   async stop(): Promise<void> {
@@ -148,11 +165,12 @@ export class ArduinoDaemonImpl
     return false;
   }
 
-  protected async spawnDaemonProcess(): Promise<{
+  protected async spawnDaemonProcess(token = CancellationToken.None): Promise<{
     daemon: ChildProcess;
     port: number;
   }> {
     const args = await this.getSpawnArgs();
+    checkCancelled(token);
     const cliPath = this.getExecPath();
     const ready = new Deferred<{ daemon: ChildProcess; port: number }>();
     const options = {
@@ -207,28 +225,49 @@ export class ArduinoDaemonImpl
     });
     daemon.stderr.on('data', (data) => {
       const message = data.toString();
-      this.onData(data.toString());
+      this.onData(message);
       const error = DaemonError.parse(message);
-      ready.reject(error ? error : new Error(data.toString().trim()));
+      if (error) {
+        ready.reject(error);
+      }
     });
     daemon.on('exit', (code, signal) => {
+      const reason =
+        code === null ? `signal '${signal}'` : `exit code: ${code}`;
+      if (!grpcServerIsReady) {
+        ready.reject(new Error(`Daemon exited before startup with ${reason}.`));
+      }
       if (code === 0 || signal === 'SIGINT' || signal === 'SIGKILL') {
         this.onData('Daemon has stopped.');
       } else {
-        this.onData(
-          `Daemon exited with ${
-            typeof code === 'undefined'
-              ? `signal '${signal}'`
-              : `exit code: ${code}`
-          }.`
-        );
+        this.onData(`Daemon exited with ${reason}.`);
       }
     });
     daemon.on('error', (error) => {
       this.onError(error);
       ready.reject(error);
     });
-    return ready.promise;
+    const cancellation = token.onCancellationRequested(() =>
+      ready.reject(cancelled())
+    );
+    const startupTimeout = setTimeout(() => {
+      ready.reject(
+        new Error(
+          `Daemon startup timed out after ${this.startupTimeoutMs} ms without reporting a port.`
+        )
+      );
+    }, this.startupTimeoutMs);
+    try {
+      return await ready.promise;
+    } catch (err) {
+      if (daemon.exitCode === null && daemon.signalCode === null) {
+        daemon.kill();
+      }
+      throw err;
+    } finally {
+      clearTimeout(startupTimeout);
+      cancellation.dispose();
+    }
   }
 
   private fireDaemonStarted(port: number): void {
