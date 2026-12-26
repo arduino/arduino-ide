@@ -49,6 +49,31 @@ describe('MonitorSettingsProviderImpl', () => {
     });
   });
 
+  it('should restore only the baud rate from a saved board prefix', async () => {
+    const baudrate = setting('baudrate', '115200', ['9600', '115200']);
+    const saved = {
+      baudrate,
+      dtr: setting('dtr', 'on'),
+      rts: setting('rts', 'on'),
+    };
+    await fs.writeFile(
+      settingsPath,
+      JSON.stringify({ 'arduino:avr:uno': saved })
+    );
+    const provider = await createProvider();
+
+    const settings = await provider.getSettings(monitorId, {
+      baudrate: setting('baudrate', '9600', baudrate.values),
+      dtr: setting('dtr', 'off'),
+      rts: setting('rts', 'off'),
+    });
+    expect(settings).to.deep.equal({
+      baudrate,
+      dtr: setting('dtr', 'off'),
+      rts: setting('rts', 'off'),
+    });
+  });
+
   it('should save only the baud rate and keep the full running configuration', async () => {
     await fs.writeFile(settingsPath, '{}');
     const provider = await createProvider();
