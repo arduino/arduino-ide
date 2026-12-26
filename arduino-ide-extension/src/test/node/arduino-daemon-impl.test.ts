@@ -7,6 +7,7 @@ import { EventEmitter } from 'node:events';
 import { mock } from 'node:test';
 import {
   CancellationToken,
+  CancellationTokenSource,
   isCancelled,
 } from '@theia/core/lib/common/cancellation';
 import { safeLoad, safeDump } from 'js-yaml';
@@ -107,6 +108,44 @@ describe('arduino-daemon-impl', () => {
       expect(child.kill.mock.callCount()).to.equal(0);
     });
 
+    it('rejects and terminates a daemon that never reports readiness', async () => {
+      const service = Object.assign(new SilentArduinoDaemonImpl('json'), {
+        getSpawnArgs: async () => [],
+        startupTimeoutMs: 25,
+      });
+      const child = simulateSpawn(() => {
+        // No startup output or exit event.
+      });
+      const cancellation = new CancellationTokenSource();
+      const fallback = setTimeout(() => cancellation.cancel(), 250);
+      try {
+        const error = await service
+          .spawnDaemonProcess(cancellation.token)
+          .catch((err) => err);
+        expect(error).to.be.an('error');
+        expect(isCancelled(error)).to.be.false;
+        expect(error.message).to.include('timed out');
+        expect(child.kill.mock.callCount()).to.equal(1);
+      } finally {
+        clearTimeout(fallback);
+        cancellation.dispose();
+      }
+    });
+
+    it('does not terminate a daemon after successful readiness', async () => {
+      const service = Object.assign(new SilentArduinoDaemonImpl('json'), {
+        getSpawnArgs: async () => [],
+        startupTimeoutMs: 25,
+      });
+      const child = simulateSpawn(({ stdout }) =>
+        stdout.emit('data', '{"IP":"127.0.0.1","Port":"1234"}\n')
+      );
+      const { port } = await service.spawnDaemonProcess();
+      expect(port).to.equal(1234);
+      await new Promise((resolve) => setTimeout(resolve, 75));
+      expect(child.kill.mock.callCount()).to.equal(0);
+    });
+
     it('rejects if the daemon exits before reporting a port', async () => {
       simulateSpawn((child) => child.emit('exit', 1, null));
       const error = await daemon.spawnDaemonProcess().catch((err) => err);
@@ -132,6 +171,34 @@ describe('arduino-daemon-impl', () => {
       });
       return service;
     }
+
+    it('retries after a silent daemon times out', async () => {
+      const service = Object.assign(startupService(), {
+        getSpawnArgs: async () => [],
+        startupTimeoutMs: 25,
+      });
+      const silent = fakeChild();
+      const responding = fakeChild();
+      let attempts = 0;
+      mock.method(childProcess, 'spawn', () => {
+        if (++attempts === 1) {
+          return silent;
+        }
+        queueMicrotask(() =>
+          responding.stdout.emit('data', '{"IP":"127.0.0.1","Port":"1234"}\n')
+        );
+        return responding;
+      });
+      const fallback = setTimeout(() => service.stop(), 3_000);
+      try {
+        expect(await service.start()).to.equal(1234);
+        expect(attempts).to.equal(2);
+        expect(silent.kill.mock.callCount()).to.equal(1);
+        expect(responding.kill.mock.callCount()).to.equal(0);
+      } finally {
+        clearTimeout(fallback);
+      }
+    });
 
     for (const action of ['stop', 'restart'] as const) {
       it(`does not retry an earlier start after ${action}`, async () => {

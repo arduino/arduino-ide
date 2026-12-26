@@ -49,6 +49,8 @@ export class ArduinoDaemonImpl
   private readonly onDaemonStartedEmitter = new Emitter<number>();
   private readonly onDaemonStoppedEmitter = new Emitter<void>();
 
+  protected readonly startupTimeoutMs = 30_000;
+
   private _running = false;
   private _port = new Deferred<number>();
 
@@ -248,6 +250,13 @@ export class ArduinoDaemonImpl
     const cancellation = token.onCancellationRequested(() =>
       ready.reject(cancelled())
     );
+    const startupTimeout = setTimeout(() => {
+      ready.reject(
+        new Error(
+          `Daemon startup timed out after ${this.startupTimeoutMs} ms without reporting a port.`
+        )
+      );
+    }, this.startupTimeoutMs);
     try {
       return await ready.promise;
     } catch (err) {
@@ -256,6 +265,7 @@ export class ArduinoDaemonImpl
       }
       throw err;
     } finally {
+      clearTimeout(startupTimeout);
       cancellation.dispose();
     }
   }
