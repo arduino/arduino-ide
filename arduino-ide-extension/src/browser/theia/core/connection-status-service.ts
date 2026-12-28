@@ -23,10 +23,65 @@ import { assertUnreachable } from '../../../common/utils';
 import { CreateFeatures } from '../../create/create-features';
 import { NotificationCenter } from '../../notification-center';
 
+/**
+ * URLs used as a fallback when `is-online` reports offline.
+ */
+const fallbackOnlineCheckUrls = [
+  'https://downloads.arduino.cc/',
+  'https://api2.arduino.cc/',
+  'https://www.arduino.cc/',
+];
+const fallbackOnlineCheckTimeout = 5_000;
+
+/**
+ * Resolves to `true` if at least one of the URLs is reachable. The requests use `no-cors` mode,
+ * so the response is opaque. The promise from `fetch` is only rejected on network failure
+ * (DNS errors, refused connections, blocked requests, timeouts), which is enough for checking
+ * connectivity.
+ */
+async function isAnyHostReachable(
+  urls: string[],
+  timeout = fallbackOnlineCheckTimeout
+): Promise<boolean> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeout);
+  try {
+    return await new Promise<boolean>((resolve) => {
+      let pending = urls.length;
+      if (!pending) {
+        resolve(false);
+        return;
+      }
+      for (const url of urls) {
+        fetch(url, {
+          method: 'HEAD',
+          mode: 'no-cors',
+          cache: 'no-store',
+          credentials: 'omit',
+          signal: controller.signal,
+        }).then(
+          () => resolve(true),
+          () => {
+            if (--pending === 0) {
+              resolve(false);
+            }
+          }
+        );
+      }
+    });
+  } finally {
+    window.clearTimeout(timer);
+    controller.abort(); // cancel the remaining in-flight requests
+  }
+}
+
 @injectable()
 export class IsOnline implements FrontendApplicationContribution {
   private readonly onDidChangeOnlineEmitter = new Emitter<boolean>();
-  private _online = false;
+  // Until the first check completes (which can take several seconds when the
+  // fallback is needed), trust the browser. Otherwise, the offline status bar
+  // item flashes at every startup.
+  private _online = window.navigator.onLine;
   private stopped = false;
 
   onStart(): void {
@@ -34,7 +89,18 @@ export class IsOnline implements FrontendApplicationContribution {
       const checkOnline = async () => {
         if (!this.stopped) {
           try {
-            const online = await module.default();
+            let online = false;
+            try {
+              online = await module.default();
+            } catch {
+              online = false;
+            }
+            if (!online && window.navigator.onLine) {
+              // `is-online` relies on public IP lookup services (such as icanhazip.com, ipify.org)
+              // that are often blocked by corporate firewalls. Before reporting offline, check if
+              // the Arduino servers, which the IDE actually needs, are reachable.
+              online = await isAnyHostReachable(fallbackOnlineCheckUrls);
+            }
             this.setOnline(online);
           } finally {
             window.setTimeout(() => checkOnline(), 6_000); // 6 seconds poll interval
