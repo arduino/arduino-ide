@@ -7,12 +7,15 @@ import { noBoardSelected } from '../../common/nls';
 import {
   BoardDetails,
   BoardIdentifier,
+  BoardsConfig,
   BoardsService,
   CheckDebugEnabledParams,
   ExecutableService,
+  PortIdentifier,
   SketchRef,
   isBoardIdentifierChangeEvent,
   isCompileSummary,
+  resolveDetectedPort,
 } from '../../common/protocol';
 import { BoardsDataStore } from '../boards/boards-data-store';
 import { BoardsServiceProvider } from '../boards/boards-service-provider';
@@ -40,6 +43,10 @@ interface StartDebugParams {
    * The the board to debug.
    */
   readonly board: Readonly<{ fqbn: string; name?: string }>;
+  /**
+   * Port selected at the start of the session, if still detected.
+   */
+  readonly port?: PortIdentifier;
   /**
    * Absolute filesystem path of the sketch to debug.
    */
@@ -226,8 +233,7 @@ export class Debug
   }
 
   private async startDebug(
-    board: BoardIdentifier | undefined = this.boardsServiceProvider.boardsConfig
-      .selectedBoard,
+    boardsConfig: BoardsConfig = this.boardsServiceProvider.boardsConfig,
     sketch:
       | CurrentSketch
       | undefined = this.sketchServiceClient.tryGetCurrentSketch()
@@ -235,11 +241,10 @@ export class Debug
     if (!CurrentSketch.isValid(sketch)) {
       return false;
     }
-    const params = await this.createStartDebugParams(board);
+    const params = await this.createStartDebugParams(boardsConfig);
     if (!params) {
       return false;
     }
-    await this.hostedPluginSupport.didStart;
     try {
       const result = await this.debug(params);
       return Boolean(result);
@@ -300,9 +305,10 @@ export class Debug
     return false;
   }
 
-  private async createStartDebugParams(
-    board: BoardIdentifier | undefined
-  ): Promise<StartDebugParams | undefined> {
+  private async createStartDebugParams({
+    selectedBoard: board,
+    selectedPort: port,
+  }: BoardsConfig): Promise<StartDebugParams | undefined> {
     if (!board || !board.fqbn) {
       return undefined;
     }
@@ -329,8 +335,15 @@ export class Debug
       this.fileService.fsPath(new URI(sketch.uri)),
       this.fileService.fsPath(new URI(ideTempFolderUri)),
     ]);
+    await this.hostedPluginSupport.didStart;
+    // The selection can outlive a disconnected port. External probes can debug without it.
     return {
       board: { fqbn: debugFqbn, name: board.name },
+      port:
+        port &&
+        resolveDetectedPort(port, this.boardsServiceProvider.detectedPorts)
+          ? { address: port.address, protocol: port.protocol }
+          : undefined,
       cliPath,
       sketchPath,
       launchConfigsDirPath,

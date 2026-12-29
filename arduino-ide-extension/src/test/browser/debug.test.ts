@@ -11,6 +11,7 @@ import { Emitter } from '@theia/core/lib/common/event';
 import { deepClone } from '@theia/core/lib/common/objects';
 import { wait } from '@theia/core/lib/common/promise-util';
 import { Mutable } from '@theia/core/lib/common/types';
+import URI from '@theia/core/lib/common/uri';
 import {
   Container,
   ContainerModule,
@@ -37,18 +38,99 @@ import {
   CompileSummary,
   ExecutableService,
   type BoardDetails,
+  type DetectedPorts,
+  type PortIdentifier,
   type Programmer,
 } from '../../common/protocol';
 import {
   BoardsConfig,
   emptyBoardsConfig,
 } from '../../common/protocol/boards-service';
+import { createPort, detectedPort } from '../common/fixtures';
 import { bindSketchesContribution } from './browser-test-bindings';
-import { aPackage } from './fixtures/boards';
+import { aBoard, aPackage } from './fixtures/boards';
 
 disableJSDOM();
 
 describe('debug', () => {
+  describe('startDebug', () => {
+    const port = createPort('COM4');
+    const otherPort = createPort('COM5');
+
+    function setup(
+      selectedPort: PortIdentifier | undefined,
+      detectedPorts: DetectedPorts
+    ) {
+      const debug = new MockDebug();
+      const provider = {
+        boardsConfig: { selectedBoard: aBoard, selectedPort },
+        detectedPorts,
+      };
+      const sketch = { uri: 'file:///sketch' };
+      const ports: (PortIdentifier | undefined)[] = [];
+      Object.assign(debug, {
+        boardsServiceProvider: provider,
+        sketchServiceClient: {
+          tryGetCurrentSketch: () => sketch,
+          currentSketch: async () => sketch,
+        },
+        executableService: { list: async () => ({ cliUri: 'file:///cli' }) },
+        boardsDataStore: { getData: async () => BoardsDataStore.Data.EMPTY },
+        sketchesService: { getIdeTempFolderUri: async () => 'file:///tmp' },
+        fileService: { fsPath: async (uri: URI) => uri.path.toString() },
+        hostedPluginSupport: { didStart: Promise.resolve() },
+        commandService: {
+          executeCommand(id: string, params: { port?: PortIdentifier }) {
+            expect(id).to.equal('arduino.debug.start');
+            ports.push(params.port);
+            return true;
+          },
+        },
+      });
+      return { debug, provider, ports };
+    }
+
+    it('should use the detected port selected when each debug session starts', async () => {
+      const { debug, provider, ports } = setup(port, {
+        ...detectedPort(otherPort),
+        ...detectedPort(port),
+      });
+      const firstSession = debug['startDebug']();
+      provider.boardsConfig.selectedPort = otherPort;
+      await firstSession;
+      await debug['startDebug']();
+
+      expect(ports).to.deep.equal([
+        { address: 'COM4', protocol: 'serial' },
+        { address: 'COM5', protocol: 'serial' },
+      ]);
+    });
+
+    it('should start without a port when none is selected', async () => {
+      const { debug, ports } = setup(undefined, detectedPort(otherPort));
+      await debug['startDebug']();
+      expect(ports).to.deep.equal([undefined]);
+    });
+
+    it('should ignore a stale selection even if the address matches another protocol', async () => {
+      const { debug, ports } = setup(port, {
+        ...detectedPort(createPort(port.address, 'network')),
+        ...detectedPort(otherPort),
+      });
+      await debug['startDebug']();
+      expect(ports).to.deep.equal([undefined]);
+    });
+
+    it('should omit a port disconnected during startup without substituting another port', async () => {
+      const { debug, provider, ports } = setup(port, detectedPort(port));
+      const session = debug['startDebug']();
+      provider.detectedPorts = detectedPort(otherPort);
+      provider.boardsConfig.selectedPort = otherPort;
+      await session;
+      expect(ports).to.deep.equal([undefined]);
+    });
+  });
+
   describe('isDebugEnabled', () => {
     const fqbn = 'a:b:c';
     const name = 'ABC';
